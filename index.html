@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Super Mario Pipe — Platformer</title>
+  <style>
+    * { margin: 0; padding: 0; }
+    body { background: #000; overflow: hidden; }
+    canvas { display: block; margin: 0 auto; }
+  </style>
+</head>
+<body>
+
+  <!-- Phaser 3 via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+
+  <!-- Load order matters: utilities and constants must come before scene classes,
+       and the Phaser.Game constructor must come last (after all scenes are defined). -->
+  <script src="js/utils.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/BootScene.js"></script>
+  <script src="js/GameScene.js"></script>
+  <script src="js/HudScene.js"></script>
+  <script src="js/WinScene.js"></script>
+
+  <!-- Create the game instance after all scene classes are defined -->
+  <script>
+    window.game = new Phaser.Game({
+      type:       Phaser.AUTO,   // WebGL if available, falls back to Canvas
+      width:      800,
+      height:     480,           // matches LEVEL_HEIGHT (15 × 32 = 480)
+      pixelArt:   true,          // disable anti-aliasing on textures
+      backgroundColor: '#5c94fc',
+      physics: {
+        default: 'arcade',
+        arcade: {
+          gravity: { y: GRAVITY }, // defined in config.js
+          debug:   false,          // set true to show hitboxes
+        },
+      },
+      scene: [BootScene, GameScene, HudScene, WinScene],
+    });
+  </script>
+
+</body>
+</html>
