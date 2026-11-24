@@ -207,5 +207,9 @@ const QUESTION_BLOCKS = [
 // Yoshi NPC position (Phase 3)
 const YOSHI_POSITION = { tileX: 158, tileY: 11 };
 
+// Mid-level checkpoint flag. After touching it, a death restarts here
+// instead of at the beginning (just past the first brick staircase).
+const CHECKPOINT = { tileX: 90 };
+
 // Win-condition door position (Phase 5)
 const DOOR_POSITION = { tileX: 192, tileY: 7 };

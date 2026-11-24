@@ -37,13 +37,24 @@ class GameScene extends Phaser.Scene {
     this.blockContents = {};
     QUESTION_BLOCKS.forEach(b => { this.blockContents[`${b.tileX},${b.tileY}`] = b.contains; });
 
+    // ---- Checkpoint flag ----
+    const flagX = CHECKPOINT.tileX * TILE_SIZE + TILE_SIZE / 2;
+    const flagY = this._surfaceRow(CHECKPOINT.tileX) * TILE_SIZE;
+    const reached = this.registry.get('checkpoint');
+    this.flag = this.add.image(flagX, flagY, reached ? 'flagOn' : 'flag').setOrigin(0.5, 1);
+
     // ---- Player ----
-    this.player = this.physics.add.sprite(64, 200, 'mario');
+    // Start at the checkpoint if Mario already touched it this run
+    const startX = reached ? flagX : 64;
+    this.player = this.physics.add.sprite(startX, 200, 'mario');
     this.player.setScale(0.178);          // 180×303 source → ~32×54 on screen
     this.player.body.setSize(120, 270);   // hitbox in unscaled source pixels
     this.player.body.setOffset(30, 33);
     this.physics.add.collider(this.player, this.layer);
     this.physics.add.overlap(this.player, this.coins, this._collectCoin, null, this);
+
+    // ---- Enemies ----
+    this._createEnemies(startX);
 
     // ---- Camera ----
     this.cameras.main.setBounds(0, 0, LEVEL_WIDTH, LEVEL_HEIGHT);
@@ -64,6 +75,9 @@ class GameScene extends Phaser.Scene {
     this.time.addEvent({ delay: 1000, loop: true, callback: this._tickClock, callbackScope: this });
 
     this.isDead = false;
+    this.invulnerable = false;   // brief blink after taking a hit
+    this.lastStompAt = -Infinity;
+    this.registry.set('combo', 0);
     this.scene.launch('HudScene');
   }
 
@@ -104,6 +118,19 @@ class GameScene extends Phaser.Scene {
     if (this.player.body.blocked.up) this._checkHeadBump();
 
     this._updateAnimation(goLeft || goRight, onGround);
+
+    // ---- Enemies ----
+    // Copy the list first: an enemy may destroy itself during its tick
+    const cam = this.cameras.main;
+    this.enemies.getChildren().slice().forEach(e => e.tick(this.layer, cam));
+
+    // ---- Checkpoint ----
+    if (!this.registry.get('checkpoint') && this.player.x >= this.flag.x) {
+      this.registry.set('checkpoint', true);
+      this.flag.setTexture('flagOn');
+      SFX.checkpoint();
+      this._floatText(this.flag.x, this.flag.y - 110, 'CHECKPOINT!');
+    }
 
     // ---- Fell into a pit ----
     if (this.player.y > LEVEL_HEIGHT + 64) this._killPlayer();
@@ -205,8 +232,140 @@ class GameScene extends Phaser.Scene {
   }
 
   // ===========================================================================
-  // Clock and death
+  // Enemies
   // ===========================================================================
+
+  // Row index of the highest solid tile in a column (where things stand)
+  _surfaceRow(col) {
+    for (let r = 0; r < LEVEL_HEIGHT_TILES; r++) {
+      const t = this.layer.getTileAt(col, r);
+      if (t && t.collides) return r;
+    }
+    return LEVEL_HEIGHT_TILES;
+  }
+
+  _createEnemies(startX) {
+    this.enemies = this.physics.add.group();
+
+    ENEMY_PLACEMENTS.forEach(p => {
+      const x = p.tileX * TILE_SIZE + TILE_SIZE / 2;
+      if (x < startX + 160) return; // don't spawn on top of a respawning Mario
+      // Drop each enemy onto the highest surface in its column
+      const y = this._surfaceRow(p.tileX) * TILE_SIZE - 24;
+      this.enemies.add(p.type === 'koopa' ? new Koopa(this, x, y) : new Goomba(this, x, y));
+    });
+
+    this.physics.add.collider(this.enemies, this.layer);
+
+    // Walkers bump into each other and turn around...
+    this.physics.add.collider(this.enemies, this.enemies,
+      (a, b) => { a.turnAwayFrom(b); b.turnAwayFrom(a); },
+      (a, b) => !a.dead && !b.dead && !a.sliding && !b.sliding, this);
+
+    // ...but a sliding shell plows through them instead
+    this.physics.add.overlap(this.enemies, this.enemies,
+      (a, b) => {
+        const victim = a.sliding ? b : a;
+        const shell = victim === a ? b : a;
+        this._knockOut(victim, shell.x);
+        if (victim.sliding) this._knockOut(shell, victim.x); // two shells: both go
+      },
+      (a, b) => !a.dead && !b.dead && (a.sliding || b.sliding), this);
+
+    this.physics.add.overlap(this.player, this.enemies, this._onPlayerEnemy, null, this);
+  }
+
+  _onPlayerEnemy(player, enemy) {
+    if (this.isDead || enemy.dead) return;
+
+    // A stomp: Mario is falling and his feet are near the enemy's top
+    const pb = player.body;
+    const stomping = pb.velocity.y > 0 && pb.bottom <= enemy.body.top + 14;
+
+    if (enemy.kind === 'shell') {
+      if (!enemy.sliding) {
+        // Touching a resting shell kicks it away from Mario
+        enemy.kick(player.x < enemy.x ? 1 : -1);
+        SFX.shell();
+        if (stomping) this._bounce();
+      } else if (stomping) {
+        enemy.stop();
+        SFX.stomp();
+        this._bounce();
+      } else if (this.time.now - enemy.kickedAt > 300) {
+        // Grace period so the shell Mario just kicked can't hit him
+        this._hurtPlayer();
+      }
+      return;
+    }
+
+    if (stomping) this._stomp(enemy);
+    else this._hurtPlayer();
+  }
+
+  _stomp(enemy) {
+    this._bounce();
+    this.registry.inc('stomps', 1);
+
+    // Combo: each stomp within 3s of the last one is worth one more coin
+    const combo = this.time.now - this.lastStompAt < 3000 ? this.registry.get('combo') + 1 : 1;
+    this.lastStompAt = this.time.now;
+    this.registry.set('combo', combo);
+    if (this.comboTimer) this.comboTimer.remove();
+    this.comboTimer = this.time.delayedCall(3000, () => this.registry.set('combo', 0));
+    this._addCoins(combo);
+    this._floatText(enemy.x, enemy.y - 30, `+${combo}`);
+
+    if (enemy.kind === 'koopa') {
+      // The Koopa hides in its shell: swap the sprite for a resting Shell
+      SFX.koopa();
+      const shell = new Shell(this, enemy.x, enemy.body.bottom - 14);
+      enemy.destroy();
+      this.enemies.add(shell);
+    } else {
+      SFX.stomp();
+      enemy.squash();
+    }
+  }
+
+  // Bounce off an enemy; holding jump bounces higher
+  _bounce() {
+    const holding = this.cursors.space.isDown || this.cursors.up.isDown || this.wasd.W.isDown;
+    this.player.setVelocityY(holding ? JUMP_VELOCITY : -300);
+  }
+
+  // Knocked out by a shell (or star power): flip upside down and fall off screen
+  _knockOut(enemy, fromX) {
+    if (enemy.dead) return;
+    enemy.dead = true;
+    enemy.body.enable = false;
+    enemy.setFlipY(true);
+    SFX.autoSquish();
+    this.registry.inc('stomps', 1);
+    this._addCoins(1);
+    this._floatText(enemy.x, enemy.y - 30, '+1');
+    const away = enemy.x < fromX ? -40 : 40;
+    this.tweens.add({ targets: enemy, x: enemy.x + away, y: enemy.y - 40, duration: 150, ease: 'Quad.easeOut',
+      onComplete: () => this.tweens.add({ targets: enemy, x: enemy.x + away, y: LEVEL_HEIGHT + 100,
+        duration: 700, ease: 'Quad.easeIn', onComplete: () => enemy.destroy() }) });
+  }
+
+  // Small text that floats up and fades (score popups, checkpoint)
+  _floatText(x, y, msg) {
+    const t = this.add.text(x, y, msg, {
+      fontFamily: 'monospace', fontSize: '16px', color: '#ffffff', stroke: '#000000', strokeThickness: 3,
+    }).setOrigin(0.5);
+    this.tweens.add({ targets: t, y: y - 40, alpha: 0, duration: 900, onComplete: () => t.destroy() });
+  }
+
+  // ===========================================================================
+  // Damage, clock, and death
+  // ===========================================================================
+
+  _hurtPlayer() {
+    if (this.invulnerable || this.isDead) return;
+    this._killPlayer();
+  }
 
   _tickClock() {
     if (this.isDead) return;
@@ -215,10 +374,30 @@ class GameScene extends Phaser.Scene {
     if (t <= 0) this._killPlayer();
   }
 
-  // Placeholder: lives and the death animation arrive with enemies.
+  // Classic death: freeze the world, Mario hops up and falls off screen,
+  // then either restart the level (lives left) or show Game Over.
   _killPlayer() {
-    this.player.setVelocity(0, 0);
-    this.player.setPosition(64, 200);
+    if (this.isDead) return;
+    this.isDead = true;
+    this.physics.pause();
+    this.tweens.killTweensOf(this.player);
+    this.player.setRotation(0).setFlipY(true);
+    SFX.die();
+
+    this.tweens.add({
+      targets: this.player, y: this.player.y - 80, duration: 400, delay: 300, ease: 'Quad.easeOut',
+      onComplete: () => this.tweens.add({ targets: this.player, y: LEVEL_HEIGHT + 100, duration: 900, ease: 'Quad.easeIn' }),
+    });
+
+    this.registry.inc('lives', -1);
+    this.time.delayedCall(2500, () => {
+      if (this.registry.get('lives') > 0) {
+        this.scene.restart();
+      } else {
+        this.scene.stop('HudScene');
+        this.scene.start('GameOverScene');
+      }
+    });
   }
 
   // ===========================================================================

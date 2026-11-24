@@ -28,10 +28,10 @@ class BootScene extends Phaser.Scene {
   preload() {
     // Load sprite images used in gameplay
     this.load.image('mario',    'mario.png');
-    // Additional sprites loaded in Phase 2 (enemies) and Phase 3 (items):
-    // this.load.image('goomba',   'goomba.png');
-    // this.load.image('koopa',    'koopa.png');
-    // this.load.image('shell',    'shell.png');
+    this.load.image('goomba',   'goomba.png');
+    this.load.image('koopa',    'koopa.png');
+    this.load.image('shell',    'shell.png');
+    // Additional sprites loaded in Phase 3 (items):
     // this.load.image('mushroom', 'mushroom.png');
     // this.load.image('star',     'star.png');
     // this.load.image('yoshi',    'yoshi.png');
@@ -47,8 +47,25 @@ class BootScene extends Phaser.Scene {
 
   create() {
     this._generateTileset();
+    this._generateFlag();
     resetRunState(this.registry);
     this.scene.start('GameScene');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Checkpoint flag: 'flag' (grey) before touching, 'flagOn' (green) after.
+  // 32×96: a pole with a pennant near the top and a stone base.
+  // ---------------------------------------------------------------------------
+  _generateFlag() {
+    [['flag', 0x999999], ['flagOn', 0x22cc44]].forEach(([key, color]) => {
+      const g = this.add.graphics();
+      g.fillStyle(0x666666).fillRect(4, 88, 24, 8);     // base
+      g.fillStyle(0xdddddd).fillRect(14, 6, 4, 82);     // pole
+      g.fillStyle(0xffdd00).fillCircle(16, 6, 5);       // ball on top
+      g.fillStyle(color).fillTriangle(18, 12, 18, 36, 32, 24); // pennant
+      g.generateTexture(key, 32, 96);
+      g.destroy();
+    });
   }
 
   // ---------------------------------------------------------------------------

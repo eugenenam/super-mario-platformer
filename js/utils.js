@@ -13,6 +13,7 @@ function resetRunState(registry) {
   registry.set('time', LEVEL_TIME);
   registry.set('stomps', 0);       // enemies defeated, shown on the win screen
   registry.set('combo', 0);        // current stomp streak, shown by the HUD
+  registry.set('checkpoint', false);
 }
 
 // Web Audio context (initialized on first user interaction to satisfy browser policy)
@@ -100,6 +101,15 @@ const SFX = {
   },
   pipe() {
     playTone(100, 0.3, 'sine', 0.2);
+  },
+  die() {
+    [494, 698, 698, 698, 659, 587, 523].forEach((f, i) => playTone(f, 0.14, 'square', 0.15, 0.3 + i * 0.16));
+  },
+  powerDown() {
+    [784, 587, 392, 294].forEach((f, i) => playTone(f, 0.08, 'square', 0.15, i * 0.07));
+  },
+  checkpoint() {
+    [523, 659, 784, 1047].forEach((f, i) => playTone(f, 0.1, 'triangle', 0.2, i * 0.08));
   },
   bump() {
     playTone(120, 0.05, 'square', 0.15);

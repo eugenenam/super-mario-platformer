@@ -18,10 +18,12 @@
        and the Phaser.Game constructor must come last (after all scenes are defined). -->
   <script src="js/utils.js"></script>
   <script src="js/config.js"></script>
+  <script src="js/entities/Enemies.js"></script>
   <script src="js/BootScene.js"></script>
   <script src="js/GameScene.js"></script>
   <script src="js/HudScene.js"></script>
   <script src="js/WinScene.js"></script>
+  <script src="js/GameOverScene.js"></script>
 
   <!-- Create the game instance after all scene classes are defined -->
   <script>
@@ -38,7 +40,7 @@
           debug:   false,          // set true to show hitboxes
         },
       },
-      scene: [BootScene, GameScene, HudScene, WinScene],
+      scene: [BootScene, GameScene, HudScene, WinScene, GameOverScene],
     });
   </script>
 
