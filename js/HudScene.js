@@ -31,6 +31,30 @@ class HudScene extends Phaser.Scene {
     this.comboText = this.add.text(400, 70, '', { ...style, fontSize: '28px', color: '#ffdd00' })
       .setOrigin(0.5).setVisible(false);
     this._lastCombo = 0;
+
+    // Bottom-right reminder of the toggle keys
+    this.add.text(790, 470, 'M music  N night  P pause', {
+      fontFamily: 'monospace', fontSize: '12px', color: '#ffffff', stroke: '#000000', strokeThickness: 3,
+    }).setOrigin(1, 1).setAlpha(0.7);
+
+    // ---- Pause ----
+    // Handled here, not in GameScene: a paused scene stops receiving input,
+    // so it could never hear the key to unpause itself.
+    this.pausedText = this.add.text(400, 220, 'PAUSED', { ...style, fontSize: '40px' })
+      .setOrigin(0.5).setVisible(false);
+    this.input.keyboard.on('keydown-P', () => {
+      const game = this.scene.get('GameScene');
+      if (game.isDead || game.won) return;
+      if (this.scene.isPaused('GameScene')) {
+        this.scene.resume('GameScene');
+        if (Music.sound) Music.sound.resume();
+        this.pausedText.setVisible(false);
+      } else {
+        this.scene.pause('GameScene');
+        if (Music.sound) Music.sound.pause();
+        this.pausedText.setVisible(true);
+      }
+    });
   }
 
   update() {

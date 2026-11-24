@@ -26,6 +26,12 @@ class BootScene extends Phaser.Scene {
   }
 
   preload() {
+    // ---- Loading bar (the music file is several MB) ----
+    this.add.text(400, 200, 'LOADING...', { fontFamily: 'monospace', fontSize: '20px', color: '#ffffff' }).setOrigin(0.5);
+    this.add.rectangle(400, 240, 404, 24).setStrokeStyle(2, 0xffffff);
+    const bar = this.add.rectangle(202, 240, 0, 18, 0xffdd00).setOrigin(0, 0.5);
+    this.load.on('progress', p => { bar.width = 396 * p; });
+
     // Load sprite images used in gameplay
     this.load.image('mario',    'mario.png');
     this.load.image('goomba',   'goomba.png');
@@ -33,15 +39,14 @@ class BootScene extends Phaser.Scene {
     this.load.image('shell',    'shell.png');
     this.load.image('mushroom', 'mushroom.png');
     this.load.image('star',     'star.png');
-    // this.load.image('yoshi',    'yoshi.png');
+    this.load.image('yoshi',    'yoshi.png');
 
-    // Audio loaded in Phase 4:
-    // this.load.audio('bgm',      'bgm_n64.mp3');
-    // this.load.audio('starman',  'starman_new.mp3');
-    // this.load.audio('yahoo',    'yahoo.wav');
-    // this.load.audio('herewego', 'herewego.wav');
-    // this.load.audio('yoshi_voice', 'yoshi_voice.wav');
-    // this.load.audio('mushroom_heart', 'mushroom_heart.wav');
+    this.load.audio('bgm',            'bgm_n64.mp3');
+    this.load.audio('starman',        'starman_new.mp3');
+    this.load.audio('yahoo',          'yahoo.wav');
+    this.load.audio('herewego',       'herewego.wav');
+    this.load.audio('yoshi_voice',    'yoshi_voice.wav');
+    this.load.audio('mushroom_heart', 'mushroom_heart.wav');
   }
 
   create() {
@@ -49,8 +54,45 @@ class BootScene extends Phaser.Scene {
     this._generateFlag();
     this._generatePlatform();
     this._generateBackdrops();
+    this._generateDoor();
+    this._generateStars();
+
+    // Player preferences: set once, kept across new runs
+    this.registry.set('musicOn', true);
+    this.registry.set('night', false);
     resetRunState(this.registry);
-    this.scene.start('GameScene');
+    this.scene.start('TitleScene');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Exit door: 32×64 wooden door with an arched top and a gold knob
+  // ---------------------------------------------------------------------------
+  _generateDoor() {
+    const g = this.add.graphics();
+    g.fillStyle(0x5a2d0c).fillRoundedRect(0, 0, 32, 64, { tl: 16, tr: 16, bl: 0, br: 0 });  // frame
+    g.fillStyle(0xa0522d).fillRoundedRect(3, 3, 26, 61, { tl: 13, tr: 13, bl: 0, br: 0 });  // panel
+    g.fillStyle(0x7a3d1a);
+    g.fillRect(8, 14, 6, 18).fillRect(18, 14, 6, 18).fillRect(8, 38, 6, 18).fillRect(18, 38, 6, 18); // inset panels
+    g.fillStyle(0xffdd00).fillCircle(24, 36, 2.5);  // knob
+    g.generateTexture('door', 32, 64);
+    g.destroy();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Night sky: scattered stars plus a crescent moon (tiles horizontally)
+  // ---------------------------------------------------------------------------
+  _generateStars() {
+    const g = this.add.graphics();
+    // Fixed pseudo-random positions so the sky looks the same every time
+    const rnd = new Phaser.Math.RandomDataGenerator(['night-sky']);
+    for (let i = 0; i < 60; i++) {
+      g.fillStyle(0xffffff, rnd.realInRange(0.4, 1));
+      g.fillCircle(rnd.between(2, 698), rnd.between(2, 230), rnd.pick([1, 1, 1.5, 2]));
+    }
+    g.fillStyle(0xfff6c8).fillCircle(520, 60, 22);
+    g.fillStyle(0x0b1d3a).fillCircle(531, 53, 20);  // bite out of the moon = crescent
+    g.generateTexture('nightSky', 700, 240);
+    g.destroy();
   }
 
   // ---------------------------------------------------------------------------

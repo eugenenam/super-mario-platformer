@@ -23,6 +23,7 @@ class GameScene extends Phaser.Scene {
     // (scrollFactor 0). In update() we slide its texture by a fraction of the
     // camera's scroll: smaller fraction = farther away.
     this.backdrops = [
+      { key: 'nightSky', y: 0,   h: 240, factor: 0.05, drift: 0 },    // only visible at night
       { key: 'clouds',   y: 20,  h: 160, factor: 0.1,  drift: 0.15 },
       { key: 'farHills', y: 164, h: 220, factor: 0.2,  drift: 0 },
       { key: 'hills',    y: 224, h: 160, factor: 0.45, drift: 0 },
@@ -31,6 +32,7 @@ class GameScene extends Phaser.Scene {
         .setOrigin(0, 0).setScrollFactor(0).setDepth(-10 + i);
       return { ...b, sprite, offset: 0 };
     });
+    this._applyNight();
 
     // ---- Tilemap from the 2D LEVEL_DATA array ----
     const map = this.make.tilemap({ data: LEVEL_DATA, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
@@ -90,6 +92,20 @@ class GameScene extends Phaser.Scene {
       if (player.body.touching.down) this.ridingLift = lift;
     });
 
+    // ---- Yoshi (friendly cameo) and the exit door ----
+    // Static bodies don't follow scale/origin changes until refreshBody()
+    const yoshiX = YOSHI_POSITION.tileX * TILE_SIZE + TILE_SIZE / 2;
+    this.yoshi = this.physics.add.staticImage(yoshiX, this._surfaceRow(YOSHI_POSITION.tileX) * TILE_SIZE, 'yoshi')
+      .setScale(0.16).setOrigin(0.5, 1).refreshBody();
+    this.tweens.add({ targets: this.yoshi, scaleY: 0.15, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.physics.add.overlap(this.player, this.yoshi, this._meetYoshi, null, this);
+
+    const doorX = DOOR_POSITION.tileX * TILE_SIZE + TILE_SIZE / 2;
+    this.door = this.physics.add.staticImage(doorX, this._surfaceRow(DOOR_POSITION.tileX) * TILE_SIZE, 'door')
+      .setOrigin(0.5, 1).refreshBody();
+    this.door.body.setSize(12, 60);  // narrow: Mario has to actually walk into it
+    this.physics.add.overlap(this.player, this.door, this._win, null, this);
+
     // ---- Camera ----
     this.cameras.main.setBounds(0, 0, LEVEL_WIDTH, LEVEL_HEIGHT);
     this.cameras.main.startFollow(this.player, true, 0.08, 0);
@@ -99,6 +115,24 @@ class GameScene extends Phaser.Scene {
     this.cursors = this.input.keyboard.createCursorKeys();
     this.wasd = this.input.keyboard.addKeys('W,A,S,D');
     this.runKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
+
+    // ---- Toggles and easter egg ----
+    this.input.keyboard.on('keydown-M', () => Music.toggle(this));
+    this.input.keyboard.on('keydown-N', () => {
+      this.registry.set('night', !this.registry.get('night'));
+      this._applyNight();
+    });
+    // Konami code: ↑ ↑ ↓ ↓ ← → ← → B A  (Phaser has key-combo detection built in)
+    this.input.keyboard.createCombo([38, 38, 40, 40, 37, 39, 37, 39, 66, 65], { resetOnMatch: true });
+    this.input.keyboard.on('keycombomatch', () => {
+      if (this.registry.get('konami') || this.isDead) return;
+      this.registry.set('konami', true);
+      this._addCoins(30);
+      SFX.oneUp();
+      this._floatText(this.player.x, this.player.y - 60, '+30 COINS!');
+    });
+
+    Music.play(this, 'bgm');
 
     // ---- Tween handles for the pseudo-animation ----
     this.walkTween = null;
@@ -110,6 +144,7 @@ class GameScene extends Phaser.Scene {
     this.time.addEvent({ delay: 1000, loop: true, callback: this._tickClock, callbackScope: this });
 
     this.isDead = false;
+    this.won = false;
     this.invulnerable = false;   // brief blink after taking a hit
     this.isBig = false;
     this.starUntil = 0;          // scene time when star power runs out
@@ -120,7 +155,7 @@ class GameScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------------------
   update() {
-    if (this.isDead) return;
+    if (this.isDead || this.won) return;
 
     const { left, right, up, space } = this.cursors;
     const { A, D, W } = this.wasd;
@@ -250,6 +285,7 @@ class GameScene extends Phaser.Scene {
 
   // Every COINS_PER_LIFE coins converts into an extra life
   _addCoins(n) {
+    this.registry.inc('totalCoins', n);
     let coins = this.registry.get('coins') + n;
     while (coins >= COINS_PER_LIFE) {
       coins -= COINS_PER_LIFE;
@@ -365,7 +401,7 @@ class GameScene extends Phaser.Scene {
   }
 
   _grow() {
-    SFX.mushroom();
+    playVoice(this, 'mushroom_heart', 0.5);
     if (this.isBig) { this._addCoins(5); this._floatText(this.player.x, this.player.y - 50, '+5'); return; }
     this.isBig = true;
     this._flickerSize(SMALL_SCALE, BIG_SCALE);
@@ -383,11 +419,13 @@ class GameScene extends Phaser.Scene {
 
   _startStar() {
     SFX.star();
+    Music.play(this, 'starman');
     this.starUntil = this.time.now + STAR_TIME;
     if (this.starTimer) this.starTimer.remove();
     this.starTimer = this.time.delayedCall(STAR_TIME, () => {
       this.player.clearTint();
       SFX.invincEnd();
+      Music.play(this, 'bgm');
     });
   }
 
@@ -544,7 +582,7 @@ class GameScene extends Phaser.Scene {
   }
 
   _tickClock() {
-    if (this.isDead) return;
+    if (this.isDead || this.won) return;
     const t = this.registry.get('time') - 1;
     this.registry.set('time', t);
     if (t <= 0) this._killPlayer();
@@ -553,9 +591,10 @@ class GameScene extends Phaser.Scene {
   // Classic death: freeze the world, Mario hops up and falls off screen,
   // then either restart the level (lives left) or show Game Over.
   _killPlayer() {
-    if (this.isDead) return;
+    if (this.isDead || this.won) return;
     this.isDead = true;
     this.physics.pause();
+    Music.stop();
     this.tweens.killTweensOf(this.player);
     this.starUntil = 0;
     if (this.starTimer) this.starTimer.remove();
@@ -575,6 +614,52 @@ class GameScene extends Phaser.Scene {
         this.scene.stop('HudScene');
         this.scene.start('GameOverScene');
       }
+    });
+  }
+
+  // ===========================================================================
+  // Yoshi, the door, and day/night
+  // ===========================================================================
+
+  // Once per run: Yoshi says hi, hops, and gives Mario 10 coins
+  _meetYoshi() {
+    if (this.registry.get('yoshiMet')) return;
+    this.registry.set('yoshiMet', true);
+    playVoice(this, 'yoshi_voice', 0.7);
+    this._addCoins(10);
+    this._floatText(this.yoshi.x, this.yoshi.y - 70, 'YOSHI! +10');
+    this.tweens.add({ targets: this.yoshi, y: this.yoshi.y - 30, duration: 200, yoyo: true, repeat: 1, ease: 'Quad.easeOut' });
+  }
+
+  // Reaching the door: freeze, Mario walks in and fades, then the win screen
+  _win() {
+    if (this.isDead || this.won) return;
+    this.won = true;
+    this.physics.pause();
+    Music.stop();
+    playVoice(this, 'yahoo', 0.8);
+    this.tweens.killTweensOf(this.player);
+    this.player.setRotation(0).clearTint();
+    this.tweens.add({ targets: this.player, x: this.door.x, alpha: 0, duration: 700, delay: 200 });
+
+    const stats = {
+      coins: this.registry.get('totalCoins'),
+      stomps: this.registry.get('stomps'),
+      timeLeft: Math.max(0, this.registry.get('time')),
+    };
+    this.time.delayedCall(1800, () => {
+      this.scene.stop('HudScene');
+      this.scene.start('WinScene', stats);
+    });
+  }
+
+  _applyNight() {
+    const night = this.registry.get('night');
+    this.cameras.main.setBackgroundColor(night ? '#0b1d3a' : '#5c94fc');
+    this.backdrops.forEach(b => {
+      if (b.key === 'nightSky') b.sprite.setVisible(night);
+      else if (night) b.sprite.setTint(b.key === 'clouds' ? 0x7788aa : 0x3a4a6a);
+      else b.sprite.clearTint();
     });
   }
 

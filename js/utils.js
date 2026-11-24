@@ -14,6 +14,48 @@ function resetRunState(registry) {
   registry.set('stomps', 0);       // enemies defeated, shown on the win screen
   registry.set('combo', 0);        // current stomp streak, shown by the HUD
   registry.set('checkpoint', false);
+  registry.set('totalCoins', 0);   // every coin this run (the HUD count wraps at 100)
+  registry.set('yoshiMet', false);
+  registry.set('konami', false);   // easter egg works once per run
+}
+
+// -----------------------------------------------------------------------------
+// Music: one looping track at a time. Phaser sounds belong to the whole game,
+// not a scene, so a track would keep playing (and stack) across restarts
+// unless something owns it. This object is that owner.
+//
+//   Music.play(scene, 'bgm');      // switch tracks (no-op if already playing)
+//   Music.stop();                  // silence, e.g. on death
+//   Music.toggle(scene);           // M key: mute/unmute, remembers the track
+// -----------------------------------------------------------------------------
+const Music = {
+  sound: null,
+  key: null,      // the track that *should* be playing (kept while muted)
+
+  play(scene, key) {
+    if (this.key === key && this.sound && this.sound.isPlaying) return;
+    this.stop();
+    this.key = key;
+    if (!scene.registry.get('musicOn')) return;
+    this.sound = scene.sound.add(key, { loop: true, volume: key === 'bgm' ? 0.35 : 0.45 });
+    this.sound.play();
+  },
+
+  stop() {
+    if (this.sound) { this.sound.stop(); this.sound.destroy(); this.sound = null; }
+  },
+
+  toggle(scene) {
+    const on = !scene.registry.get('musicOn');
+    scene.registry.set('musicOn', on);
+    if (on && this.key) { const k = this.key; this.key = null; this.play(scene, k); }
+    else this.stop();
+  },
+};
+
+// Short recorded voice clips (Mario, Yoshi), separate from the synth SFX
+function playVoice(scene, key, volume = 0.6) {
+  scene.sound.play(key, { volume });
 }
 
 // Web Audio context (initialized on first user interaction to satisfy browser policy)
