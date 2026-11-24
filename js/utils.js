@@ -1,6 +1,6 @@
 // =============================================================================
 // utils.js — Shared utilities and SFX synthesizer
-// Phase 1: stub structure. Full audio implementation in Phase 4.
+// Run-state reset, music owner, voice clips, and synthesized sound effects.
 // =============================================================================
 
 // -----------------------------------------------------------------------------
@@ -88,7 +88,7 @@ function playTone(freq, duration, type = 'square', volume = 0.15, delay = 0) {
 }
 
 // Synthesized SFX — each function triggers a distinct sound
-// Ported from custom.js patterns; fully wired in Phase 4
+// Ported from the v2.0 custom.js sounds
 const SFX = {
   coin() {
     playTone(988,  0.08, 'square', 0.15);

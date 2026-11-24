@@ -143,7 +143,7 @@ function buildLevelData() {
   set(7,  85, T.BRICK);
 
   // =========================================================================
-  // QUESTION BLOCKS (not interactive until Phase 3)
+  // QUESTION BLOCKS (contents listed in QUESTION_BLOCKS below)
   // =========================================================================
   set(9,  20,  T.QUESTION);  // section 1  — contains coin
   set(7,  45,  T.QUESTION);  // section 2  — contains mushroom (above platform)
@@ -195,8 +195,9 @@ function buildLevelData() {
 const LEVEL_DATA = buildLevelData();
 
 // =============================================================================
-// Enemy placements (used in Phase 2)
-// tileX/tileY = tile-grid position; runtime converts to pixel coords
+// Enemy placements
+// Each enemy spawns on the highest solid surface in column tileX.
+// tileY is a note of where that surface is; spawning does not read it.
 // =============================================================================
 const ENEMY_PLACEMENTS = [
   { type: 'goomba', tileX: 35,  tileY: 12 },
@@ -213,7 +214,7 @@ const ENEMY_PLACEMENTS = [
 ];
 
 // =============================================================================
-// Question block metadata (used in Phase 3)
+// Question block contents: coin, mushroom, or star
 // =============================================================================
 const QUESTION_BLOCKS = [
   { tileX: 20,  tileY:  9, contains: 'coin' },
@@ -224,7 +225,7 @@ const QUESTION_BLOCKS = [
   { tileX: 164, tileY:  9, contains: 'coin' },
 ];
 
-// Yoshi NPC position (Phase 3)
+// Yoshi NPC position
 const YOSHI_POSITION = { tileX: 158, tileY: 11 };
 
 // =============================================================================
@@ -245,5 +246,5 @@ const MOVING_PLATFORMS = [
 // instead of at the beginning (just past the first brick staircase).
 const CHECKPOINT = { tileX: 90 };
 
-// Win-condition door position (Phase 5)
+// Exit door: touching it clears the course
 const DOOR_POSITION = { tileX: 192, tileY: 7 };
