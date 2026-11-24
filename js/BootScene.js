@@ -47,6 +47,7 @@ class BootScene extends Phaser.Scene {
 
   create() {
     this._generateTileset();
+    resetRunState(this.registry);
     this.scene.start('GameScene');
   }
 
@@ -206,5 +207,10 @@ class BootScene extends Phaser.Scene {
     // ---- Bake into a texture and clean up ----
     gfx.generateTexture('tiles', 11 * TW, TW);
     gfx.destroy();
+
+    // Register each 32×32 slice as its own frame (named by tile index), so
+    // sprites can reuse tile art: this.add.image(x, y, 'tiles', T.COIN)
+    const tex = this.textures.get('tiles');
+    for (let i = 0; i < 11; i++) tex.add(i, 0, i * TW, 0, TW, TW);
   }
 }

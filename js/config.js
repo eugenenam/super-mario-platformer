@@ -14,6 +14,11 @@ const GRAVITY      = 600;
 const PLAYER_SPEED = 160;
 const JUMP_VELOCITY = -450; // enough to reach ~168px high (5+ tiles)
 
+// ---- Run rules ----
+const START_LIVES    = 3;
+const LEVEL_TIME     = 300;  // seconds on the countdown clock
+const COINS_PER_LIFE = 100;  // collecting this many coins awards a 1-up
+
 // ---- Tile index reference ----
 // Matches column positions in the generated tileset texture.
 // Tile 0 = transparent sky; tiles 1–10 = actual graphics.

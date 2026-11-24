@@ -3,6 +3,18 @@
 // Phase 1: stub structure. Full audio implementation in Phase 4.
 // =============================================================================
 
+// -----------------------------------------------------------------------------
+// Run state lives in the game-wide registry (shared by every scene), so it
+// survives GameScene restarting after a death. Call this for a fresh game.
+// -----------------------------------------------------------------------------
+function resetRunState(registry) {
+  registry.set('coins', 0);
+  registry.set('lives', START_LIVES);
+  registry.set('time', LEVEL_TIME);
+  registry.set('stomps', 0);       // enemies defeated, shown on the win screen
+  registry.set('combo', 0);        // current stomp streak, shown by the HUD
+}
+
 // Web Audio context (initialized on first user interaction to satisfy browser policy)
 let _audioCtx = null;
 function getAudioCtx() {
@@ -88,6 +100,12 @@ const SFX = {
   },
   pipe() {
     playTone(100, 0.3, 'sine', 0.2);
+  },
+  bump() {
+    playTone(120, 0.05, 'square', 0.15);
+  },
+  oneUp() {
+    [659, 784, 1319, 1047, 1175, 1568].forEach((f, i) => playTone(f, 0.1, 'square', 0.12, i * 0.09));
   },
   autoSquish() {
     playTone(200, 0.05, 'square', 0.2);

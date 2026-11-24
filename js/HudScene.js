@@ -1,14 +1,9 @@
 // =============================================================================
-// HudScene.js — On-screen HUD overlay (stub for Phase 1)
+// HudScene.js — On-screen HUD overlay
 //
-// Runs as a parallel scene on top of GameScene.
-// Phase 4 will add:
-//   - Coin icon + counter (top-right)
-//   - Combo multiplier display (center, appears on stomp streaks)
-//
-// Cross-scene communication (Phase 4 pattern):
-//   GameScene emits:  this.events.emit('coinCollected', count)
-//   HudScene listens: this.scene.get('GameScene').events.on('coinCollected', ...)
+// Runs as a parallel scene on top of GameScene, with its own camera that
+// never scrolls. It reads run state from the shared registry every frame,
+// which avoids event listeners that would need cleanup on each restart.
 // =============================================================================
 
 class HudScene extends Phaser.Scene {
@@ -17,10 +12,47 @@ class HudScene extends Phaser.Scene {
   }
 
   create() {
-    // Phase 4: build HUD elements here
+    const style = {
+      fontFamily: 'monospace', fontSize: '20px', color: '#ffffff',
+      stroke: '#000000', strokeThickness: 4,
+    };
+
+    // Top-left: lives
+    this.livesText = this.add.text(16, 12, '', style);
+
+    // Top-center: coin icon + count
+    this.add.image(352, 24, 'tiles', T.COIN).setScale(0.8);
+    this.coinText = this.add.text(370, 12, '', style);
+
+    // Top-right: countdown clock
+    this.timeText = this.add.text(784, 12, '', style).setOrigin(1, 0);
+
+    // Center: combo callout, hidden until a stomp streak starts
+    this.comboText = this.add.text(400, 70, '', { ...style, fontSize: '28px', color: '#ffdd00' })
+      .setOrigin(0.5).setVisible(false);
+    this._lastCombo = 0;
   }
 
   update() {
-    // Phase 4: update coin text, animate combo display
+    const reg = this.registry;
+    this.livesText.setText(`MARIO x${reg.get('lives')}`);
+    this.coinText.setText(`x${String(reg.get('coins')).padStart(2, '0')}`);
+
+    // Clock turns red in the last 60 seconds as a "hurry up" warning
+    const time = reg.get('time');
+    this.timeText.setText(`TIME ${Math.max(0, time)}`);
+    this.timeText.setColor(time <= 60 ? '#ff5555' : '#ffffff');
+
+    // Pop the combo text whenever the streak grows past 1
+    const combo = reg.get('combo');
+    if (combo !== this._lastCombo) {
+      this._lastCombo = combo;
+      if (combo > 1) {
+        this.comboText.setText(`COMBO x${combo}!`).setVisible(true).setScale(1.5);
+        this.tweens.add({ targets: this.comboText, scale: 1, duration: 200, ease: 'Back.easeOut' });
+      } else {
+        this.comboText.setVisible(false);
+      }
+    }
   }
 }
