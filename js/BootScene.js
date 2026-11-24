@@ -31,9 +31,8 @@ class BootScene extends Phaser.Scene {
     this.load.image('goomba',   'goomba.png');
     this.load.image('koopa',    'koopa.png');
     this.load.image('shell',    'shell.png');
-    // Additional sprites loaded in Phase 3 (items):
-    // this.load.image('mushroom', 'mushroom.png');
-    // this.load.image('star',     'star.png');
+    this.load.image('mushroom', 'mushroom.png');
+    this.load.image('star',     'star.png');
     // this.load.image('yoshi',    'yoshi.png');
 
     // Audio loaded in Phase 4:

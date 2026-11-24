@@ -14,6 +14,14 @@ const GRAVITY      = 600;
 const PLAYER_SPEED = 160;
 const JUMP_VELOCITY = -450; // enough to reach ~168px high (5+ tiles)
 
+// ---- Mario sizes ----
+// Question blocks sit 2 tiles (64px) above the ground, so big Mario's
+// hitbox must stay under 64px tall to walk beneath them.
+const SMALL_SCALE = 0.16;   // ~48px tall
+const BIG_SCALE   = 0.215;  // ~65px tall (hitbox ~58px)
+const STAR_TIME   = 8000;   // ms of invincibility from a Super Star
+const STAR_COLORS = [0xff5555, 0xffdd33, 0x55ff77, 0x55ccff, 0xdd77ff]; // flash cycle
+
 // ---- Run rules ----
 const START_LIVES    = 3;
 const LEVEL_TIME     = 300;  // seconds on the countdown clock

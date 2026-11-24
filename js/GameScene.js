@@ -47,14 +47,19 @@ class GameScene extends Phaser.Scene {
     // Start at the checkpoint if Mario already touched it this run
     const startX = reached ? flagX : 64;
     this.player = this.physics.add.sprite(startX, 200, 'mario');
-    this.player.setScale(0.178);          // 180×303 source → ~32×54 on screen
-    this.player.body.setSize(120, 270);   // hitbox in unscaled source pixels
+    this.player.setScale(SMALL_SCALE);
+    this.player.body.setSize(120, 270);   // hitbox in unscaled source pixels (scales with the sprite)
     this.player.body.setOffset(30, 33);
     this.physics.add.collider(this.player, this.layer);
     this.physics.add.overlap(this.player, this.coins, this._collectCoin, null, this);
 
     // ---- Enemies ----
     this._createEnemies(startX);
+
+    // ---- Power-ups (spawned later from question blocks) ----
+    this.items = this.physics.add.group();
+    this.physics.add.collider(this.items, this.layer);
+    this.physics.add.overlap(this.player, this.items, this._collectItem, null, this);
 
     // ---- Camera ----
     this.cameras.main.setBounds(0, 0, LEVEL_WIDTH, LEVEL_HEIGHT);
@@ -76,6 +81,8 @@ class GameScene extends Phaser.Scene {
 
     this.isDead = false;
     this.invulnerable = false;   // brief blink after taking a hit
+    this.isBig = false;
+    this.starUntil = 0;          // scene time when star power runs out
     this.lastStompAt = -Infinity;
     this.registry.set('combo', 0);
     this.scene.launch('HudScene');
@@ -123,6 +130,14 @@ class GameScene extends Phaser.Scene {
     // Copy the list first: an enemy may destroy itself during its tick
     const cam = this.cameras.main;
     this.enemies.getChildren().slice().forEach(e => e.tick(this.layer, cam));
+    this.items.getChildren().slice().forEach(i => i.tick());
+
+    // ---- Star power: rainbow flash, slowing down in the last 2 seconds ----
+    if (this.hasStar) {
+      const left = this.starUntil - this.time.now;
+      const speed = left < 2000 ? 8 : 3;          // frames per color
+      this.player.setTint(STAR_COLORS[Math.floor(this.game.loop.frame / speed) % STAR_COLORS.length]);
+    }
 
     // ---- Checkpoint ----
     if (!this.registry.get('checkpoint') && this.player.x >= this.flag.x) {
@@ -199,9 +214,36 @@ class GameScene extends Phaser.Scene {
       SFX.question();
       this._spawnFromBlock(contents, tile);
     } else if (tile.index === T.BRICK) {
-      this._bumpTile(tile);
-      SFX.bump();
+      if (this.isBig) {
+        this._breakBrick(tile);
+      } else {
+        this._bumpTile(tile);
+        SFX.bump();
+      }
+    } else {
+      return; // ground, pipes, used blocks: nothing happens
     }
+
+    // Classic trick: an enemy standing on a block you hit gets knocked out
+    this.enemies.getChildren().slice().forEach(e => {
+      if (e.dead || !e.body) return;
+      const onTop = Math.abs(e.body.bottom - tile.pixelY) < 6;
+      const above = e.body.right > tile.pixelX && e.body.left < tile.pixelX + TILE_SIZE;
+      if (onTop && above) this._knockOut(e, tile.getCenterX());
+    });
+  }
+
+  // Big Mario smashes bricks into four spinning chunks
+  _breakBrick(tile) {
+    const cx = tile.getCenterX();
+    const cy = tile.getCenterY();
+    this.layer.removeTileAt(tile.x, tile.y);
+    SFX.breakBrick();
+    [[-1, -1], [1, -1], [-1, 0], [1, 0]].forEach(([dx, dy]) => {
+      const chunk = this.physics.add.image(cx + dx * 8, cy + dy * 8, 'tiles', T.BRICK).setScale(0.4);
+      chunk.setVelocity(dx * 120, -350 + dy * -100).setAngularVelocity(dx * 400);
+      this.time.delayedCall(1200, () => chunk.destroy());
+    });
   }
 
   // Tiles can't be tweened, so hide the tile and tween a look-alike sprite
@@ -215,9 +257,69 @@ class GameScene extends Phaser.Scene {
     });
   }
 
-  // What comes out of a question block. Mushroom and star arrive in a later phase.
+  // What comes out of a question block
   _spawnFromBlock(contents, tile) {
-    this._popCoin(tile.getCenterX(), tile.pixelY);
+    if (contents === 'coin') {
+      this._popCoin(tile.getCenterX(), tile.pixelY);
+      return;
+    }
+    const item = new PowerUp(this, tile.getCenterX(), tile.getCenterY(), contents);
+    this.items.add(item);   // add before emerge(): the group resets body settings
+    item.emerge(tile.pixelY);
+    SFX.sprout();
+  }
+
+  _collectItem(player, item) {
+    if (!item.ready) return;
+    item.destroy();
+    if (item.kind === 'star') this._startStar();
+    else this._grow();
+  }
+
+  // ===========================================================================
+  // Mario's size and star power
+  // ===========================================================================
+
+  get hasStar() { return this.time.now < this.starUntil; }
+
+  // Change scale while keeping Mario's feet planted (origin is his center,
+  // so scaling alone would push his feet into the floor).
+  _setMarioScale(scale) {
+    const feet = this.player.y + this.player.displayHeight / 2;
+    this.player.setScale(scale);
+    this.player.y = feet - this.player.displayHeight / 2;
+  }
+
+  // Flicker between two sizes a few times, ending on the target size
+  _flickerSize(from, to) {
+    [to, from, to, from, to].forEach((s, i) => this.time.delayedCall(i * 80, () => this._setMarioScale(s)));
+  }
+
+  _grow() {
+    SFX.mushroom();
+    if (this.isBig) { this._addCoins(5); this._floatText(this.player.x, this.player.y - 50, '+5'); return; }
+    this.isBig = true;
+    this._flickerSize(SMALL_SCALE, BIG_SCALE);
+  }
+
+  // Getting hit while big: shrink and blink for 2 seconds of safety
+  _shrink() {
+    this.isBig = false;
+    SFX.powerDown();
+    this._flickerSize(BIG_SCALE, SMALL_SCALE);
+    this.invulnerable = true;
+    const blink = this.tweens.add({ targets: this.player, alpha: 0.3, duration: 100, yoyo: true, repeat: -1 });
+    this.time.delayedCall(2000, () => { blink.stop(); this.player.setAlpha(1); this.invulnerable = false; });
+  }
+
+  _startStar() {
+    SFX.star();
+    this.starUntil = this.time.now + STAR_TIME;
+    if (this.starTimer) this.starTimer.remove();
+    this.starTimer = this.time.delayedCall(STAR_TIME, () => {
+      this.player.clearTint();
+      SFX.invincEnd();
+    });
   }
 
   // A coin that jumps out of a block and vanishes (collected immediately)
@@ -277,6 +379,9 @@ class GameScene extends Phaser.Scene {
 
   _onPlayerEnemy(player, enemy) {
     if (this.isDead || enemy.dead) return;
+
+    // Star power: anything Mario touches is knocked out
+    if (this.hasStar) { this._knockOut(enemy, player.x); return; }
 
     // A stomp: Mario is falling and his feet are near the enemy's top
     const pb = player.body;
@@ -363,8 +468,9 @@ class GameScene extends Phaser.Scene {
   // ===========================================================================
 
   _hurtPlayer() {
-    if (this.invulnerable || this.isDead) return;
-    this._killPlayer();
+    if (this.invulnerable || this.isDead || this.hasStar) return;
+    if (this.isBig) this._shrink();
+    else this._killPlayer();
   }
 
   _tickClock() {
@@ -381,7 +487,9 @@ class GameScene extends Phaser.Scene {
     this.isDead = true;
     this.physics.pause();
     this.tweens.killTweensOf(this.player);
-    this.player.setRotation(0).setFlipY(true);
+    this.starUntil = 0;
+    if (this.starTimer) this.starTimer.remove();
+    this.player.setRotation(0).setFlipY(true).clearTint().setAlpha(1);
     SFX.die();
 
     this.tweens.add({

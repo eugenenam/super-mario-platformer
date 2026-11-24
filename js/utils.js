@@ -111,6 +111,13 @@ const SFX = {
   checkpoint() {
     [523, 659, 784, 1047].forEach((f, i) => playTone(f, 0.1, 'triangle', 0.2, i * 0.08));
   },
+  sprout() {
+    [262, 330, 392, 523].forEach((f, i) => playTone(f, 0.12, 'triangle', 0.18, i * 0.12));
+  },
+  breakBrick() {
+    playTone(90, 0.12, 'sawtooth', 0.2);
+    playTone(60, 0.15, 'square', 0.15, 0.04);
+  },
   bump() {
     playTone(120, 0.05, 'square', 0.15);
   },
