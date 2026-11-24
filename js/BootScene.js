@@ -47,6 +47,8 @@ class BootScene extends Phaser.Scene {
   create() {
     this._generateTileset();
     this._generateFlag();
+    this._generatePlatform();
+    this._generateBackdrops();
     resetRunState(this.registry);
     this.scene.start('GameScene');
   }
@@ -65,6 +67,65 @@ class BootScene extends Phaser.Scene {
       g.generateTexture(key, 32, 96);
       g.destroy();
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Moving lift: 96×16 orange girder with bolts
+  // ---------------------------------------------------------------------------
+  _generatePlatform() {
+    const g = this.add.graphics();
+    g.fillStyle(0xe08a2c).fillRect(0, 0, 96, 16);
+    g.fillStyle(0xffb85c).fillRect(0, 0, 96, 3);      // top highlight
+    g.fillStyle(0x9a5a1a).fillRect(0, 13, 96, 3);     // bottom shadow
+    g.fillStyle(0x5a3510);
+    [8, 32, 56, 80].forEach(x => g.fillCircle(x, 8, 2.5)); // bolts
+    g.generateTexture('platform', 96, 16);
+    g.destroy();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Parallax backdrops. Each texture tiles seamlessly left-to-right, so
+  // shapes are kept inside the texture edges.
+  //   farHills: tall pale mountains (scroll slowest)
+  //   hills:    rounded green hills with a few bushes
+  //   clouds:   puffy white clouds high in the sky
+  // ---------------------------------------------------------------------------
+  _generateBackdrops() {
+    let g = this.add.graphics();
+    g.fillStyle(0x8fc9b0);
+    [[110, 140, 240], [370, 110, 300], [590, 150, 220]].forEach(([x, h, w]) =>
+      g.fillTriangle(x - w / 2, 220, x, 220 - h, x + w / 2, 220));
+    g.fillStyle(0xe8f4ff);                                  // snow caps
+    [[110, 140, 240], [370, 110, 300], [590, 150, 220]].forEach(([x, h, w]) => {
+      const capH = h * 0.22, capW = (w / 2) * 0.22;
+      g.fillTriangle(x - capW, 220 - h + capH, x, 220 - h, x + capW, 220 - h + capH);
+    });
+    g.generateTexture('farHills', 700, 220);
+    g.destroy();
+
+    g = this.add.graphics();
+    g.fillStyle(0x3fa84a);
+    g.fillEllipse(120, 160, 220, 180);
+    g.fillEllipse(420, 170, 300, 130);
+    g.fillStyle(0x2f8f3a);                                  // darker bushes in front
+    [[260, 155, 70], [300, 150, 60], [560, 152, 80], [610, 150, 50]].forEach(([x, y, w]) =>
+      g.fillEllipse(x, y, w, 30));
+    g.fillStyle(0x1f6f2a);                                  // eyes on the big hill, SMB style
+    g.fillEllipse(105, 120, 6, 16);
+    g.fillEllipse(135, 120, 6, 16);
+    g.generateTexture('hills', 640, 160);
+    g.destroy();
+
+    g = this.add.graphics();
+    g.fillStyle(0xffffff);
+    [[80, 50, 1], [330, 90, 1.3], [560, 40, 0.9]].forEach(([x, y, s]) => {
+      g.fillCircle(x, y, 18 * s);
+      g.fillCircle(x + 22 * s, y - 10 * s, 22 * s);
+      g.fillCircle(x + 46 * s, y, 18 * s);
+      g.fillRect(x, y, 46 * s, 18 * s);
+    });
+    g.generateTexture('clouds', 700, 160);
+    g.destroy();
   }
 
   // ---------------------------------------------------------------------------

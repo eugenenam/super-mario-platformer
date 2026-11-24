@@ -18,6 +18,20 @@ class GameScene extends Phaser.Scene {
     this.physics.world.setBounds(0, 0, LEVEL_WIDTH, LEVEL_HEIGHT + 100);
     this.cameras.main.setBackgroundColor('#5c94fc');
 
+    // ---- Parallax backdrops ----
+    // Each layer is a screen-sized TileSprite pinned to the camera
+    // (scrollFactor 0). In update() we slide its texture by a fraction of the
+    // camera's scroll: smaller fraction = farther away.
+    this.backdrops = [
+      { key: 'clouds',   y: 20,  h: 160, factor: 0.1,  drift: 0.15 },
+      { key: 'farHills', y: 164, h: 220, factor: 0.2,  drift: 0 },
+      { key: 'hills',    y: 224, h: 160, factor: 0.45, drift: 0 },
+    ].map((b, i) => {
+      const sprite = this.add.tileSprite(0, b.y, 800, b.h, b.key)
+        .setOrigin(0, 0).setScrollFactor(0).setDepth(-10 + i);
+      return { ...b, sprite, offset: 0 };
+    });
+
     // ---- Tilemap from the 2D LEVEL_DATA array ----
     const map = this.make.tilemap({ data: LEVEL_DATA, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
     const tileset = map.addTilesetImage('tiles', 'tiles', TILE_SIZE, TILE_SIZE);
@@ -61,6 +75,21 @@ class GameScene extends Phaser.Scene {
     this.physics.add.collider(this.items, this.layer);
     this.physics.add.overlap(this.player, this.items, this._collectItem, null, this);
 
+    // ---- Moving platforms ----
+    this.platforms = this.physics.add.group();
+    MOVING_PLATFORMS.forEach(cfg => {
+      const lift = new MovingPlatform(this, cfg);
+      this.platforms.add(lift);
+      lift.setup();
+    });
+    // Arcade physics stops Mario falling through a lift but doesn't move him
+    // with it. So remember which lift he's standing on, and update() adds the
+    // lift's movement for this frame to Mario's position.
+    this.ridingLift = null;
+    this.physics.add.collider(this.player, this.platforms, (player, lift) => {
+      if (player.body.touching.down) this.ridingLift = lift;
+    });
+
     // ---- Camera ----
     this.cameras.main.setBounds(0, 0, LEVEL_WIDTH, LEVEL_HEIGHT);
     this.cameras.main.startFollow(this.player, true, 0.08, 0);
@@ -69,6 +98,7 @@ class GameScene extends Phaser.Scene {
     // ---- Keyboard input ----
     this.cursors = this.input.keyboard.createCursorKeys();
     this.wasd = this.input.keyboard.addKeys('W,A,S,D');
+    this.runKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
 
     // ---- Tween handles for the pseudo-animation ----
     this.walkTween = null;
@@ -102,23 +132,55 @@ class GameScene extends Phaser.Scene {
 
     if (this.player.x < 16) this.player.setX(16);
 
-    // ---- Horizontal movement ----
-    if (goLeft) {
-      this.player.setVelocityX(-PLAYER_SPEED);
-      this.player.setFlipX(true);
-    } else if (goRight) {
-      this.player.setVelocityX(PLAYER_SPEED);
-      this.player.setFlipX(false);
-    } else {
-      this.player.setVelocityX(0);
+    // Ride along with a lift. While Mario's feet are on (or within a few
+    // pixels of) its top, move him by however far it moved this frame and
+    // snap his feet to its surface. The snap matters when the lift turns
+    // from rising to falling: without it Mario floats off for a moment.
+    if (this.ridingLift) {
+      const lift = this.ridingLift.body;
+      const pb = this.player.body;
+      const overX = pb.right > lift.left && pb.left < lift.right;
+      const nearTop = Math.abs(pb.bottom - lift.top) < 6;
+      if (overX && nearTop) {
+        this.player.x += lift.deltaX();
+        this.player.y += lift.top - pb.bottom;
+        this.player.setVelocityY(lift.velocity.y);
+      } else {
+        this.ridingLift = null;  // jumped or walked off
+      }
     }
 
+    const body = this.player.body;
+    // touching.down / ridingLift cover standing on a lift (a body, not a tile)
+    const onGround = body.blocked.down || body.touching.down || !!this.ridingLift;
+
+    // ---- Horizontal movement with momentum ----
+    // Instead of snapping to full speed, close a fraction of the gap to the
+    // target speed each frame. Smaller fraction in the air = less air control.
+    const topSpeed = this.runKey.isDown ? RUN_SPEED : PLAYER_SPEED;
+    const target = goLeft ? -topSpeed : goRight ? topSpeed : 0;
+    let vx = body.velocity.x + (target - body.velocity.x) * (onGround ? GROUND_ACCEL : AIR_ACCEL);
+    if (target === 0 && Math.abs(vx) < 5) vx = 0;  // settle instead of creeping forever
+    this.player.setVelocityX(vx);
+    if (goLeft) this.player.setFlipX(true);
+    if (goRight) this.player.setFlipX(false);
+
     // ---- Jump ----
-    const onGround = this.player.body.blocked.down;
     if (doJump && onGround) {
-      this.player.setVelocityY(JUMP_VELOCITY);
+      // A running start (above walking speed) earns a higher jump
+      const boost = Math.abs(vx) > PLAYER_SPEED + 20 ? RUN_JUMP_BOOST : 0;
+      this.player.setVelocityY(JUMP_VELOCITY + boost);
+      this.jumping = true;
+      this.ridingLift = null;
       SFX.jump();
+    } else if (onGround) {
+      this.jumping = false;
     }
+
+    // Variable jump height: letting go of jump while rising cuts the jump
+    // short. Only for jumps the player started, not stomp bounces.
+    const jumpHeld = space.isDown || up.isDown || W.isDown;
+    if (this.jumping && !jumpHeld && body.velocity.y < -150) this.player.setVelocityY(-150);
 
     // ---- Head bump ----
     // blocked.up is only true on the frame Mario's head hits a solid tile
@@ -131,6 +193,13 @@ class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     this.enemies.getChildren().slice().forEach(e => e.tick(this.layer, cam));
     this.items.getChildren().slice().forEach(i => i.tick());
+    this.platforms.getChildren().forEach(p => p.tick());
+
+    // ---- Parallax ----
+    this.backdrops.forEach(b => {
+      b.offset += b.drift;  // clouds also drift slowly on their own
+      b.sprite.tilePositionX = cam.scrollX * b.factor + b.offset;
+    });
 
     // ---- Star power: rainbow flash, slowing down in the last 2 seconds ----
     if (this.hasStar) {
@@ -437,6 +506,7 @@ class GameScene extends Phaser.Scene {
   _bounce() {
     const holding = this.cursors.space.isDown || this.cursors.up.isDown || this.wasd.W.isDown;
     this.player.setVelocityY(holding ? JUMP_VELOCITY : -300);
+    this.jumping = false;
   }
 
   // Knocked out by a shell (or star power): flip upside down and fall off screen

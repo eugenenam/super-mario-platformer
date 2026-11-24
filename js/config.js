@@ -12,6 +12,10 @@ const LEVEL_HEIGHT       = LEVEL_HEIGHT_TILES * TILE_SIZE; // 480
 // ---- Physics tuning ----
 const GRAVITY      = 600;
 const PLAYER_SPEED = 160;
+const RUN_SPEED    = 260;   // top speed while holding Shift
+const RUN_JUMP_BOOST = -60; // extra jump velocity when running near top speed
+const GROUND_ACCEL = 0.2;   // fraction of the gap to target speed closed per frame
+const AIR_ACCEL    = 0.08;  // less control in the air
 const JUMP_VELOCITY = -450; // enough to reach ~168px high (5+ tiles)
 
 // ---- Mario sizes ----
@@ -87,8 +91,9 @@ function buildLevelData() {
     set(14, c, T.GROUND_FILL);
   }
 
-  // Gap 1: cols 65–67 (section 3 — first challenge gap)
-  for (let c = 65; c <= 67; c++) {
+  // Gap 1: cols 62–70 (section 3). 9 tiles is too far to walk-jump, so a
+  // moving lift carries Mario across (or a good running jump clears it).
+  for (let c = 62; c <= 70; c++) {
     set(12, c, T.SKY);
     set(13, c, T.SKY);
     set(14, c, T.SKY);
@@ -156,6 +161,13 @@ function buildLevelData() {
   // Section 2: coins above the elevated platform
   [39, 40].forEach(c => set(6, c, T.COIN));
 
+  // Section 3: coin arc over the lift gap, rewarding a running jump
+  [64, 65, 66, 67, 68].forEach(c => set(9, c, T.COIN));
+
+  // Section 4½: secret ledge at the top of the vertical lift
+  fillRect(3, 118, 3, 122, T.BRICK);
+  [118, 119, 120, 121, 122].forEach(c => set(2, c, T.COIN));
+
   // Section 4: arc of coins bridging the two pipes
   for (let c = 97; c <= 109; c++) set(8, c, T.COIN);
 
@@ -214,6 +226,20 @@ const QUESTION_BLOCKS = [
 
 // Yoshi NPC position (Phase 3)
 const YOSHI_POSITION = { tileX: 158, tileY: 11 };
+
+// =============================================================================
+// Moving platforms (lifts). Each is 3 tiles wide and 16px thick.
+//   tileX, tileY: starting tile of its left edge / top surface
+//   axis:         'x' moves sideways, 'y' moves up and down
+//   distance:     how many tiles it travels (negative = left/up)
+//   speed:        pixels per second
+// =============================================================================
+const MOVING_PLATFORMS = [
+  // Ferries Mario across gap 1 at ground level, so he can walk on
+  { tileX: 62,  tileY: 12, axis: 'x', distance: 6,  speed: 70 },
+  // Elevator next to pipe B, up to the secret coin ledge
+  { tileX: 113, tileY: 11, axis: 'y', distance: -7, speed: 60 },
+];
 
 // Mid-level checkpoint flag. After touching it, a death restarts here
 // instead of at the beginning (just past the first brick staircase).
